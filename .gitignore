@@ -1,0 +1,13 @@
+/runtime/
+/src/app/static/c1-core.wasm
+/src/app/static/core-config.mjs
+/src/app/static/boot-lit-*
+/src/app/static/boot-assets.txt
+/src/app/backend/iop-firmware/
+__pycache__/
+*.pyc
+*.log
+*.img
+*.rom
+*.bin
+*.gz

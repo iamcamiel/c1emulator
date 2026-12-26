@@ -1,0 +1,100 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Camiel Vanderhoeven | SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Module purpose: Browser cabinet and terminal document.
+     Structure: The cabinet markup, keyswitch controls, console-phase line and
+     boot/help dialogs provide the DOM structure consumed by app.js and styled
+     in style.css. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convex C1 XP · Browser Edition</title><link rel="stylesheet" href="/xterm-v6.css"><link rel="stylesheet" href="/style.css">
+<main class="cabinet" aria-label="Convex C1 XP">
+  <header class="cabinet-header">
+  <div class="face" aria-label="C1 XP cabinet and board lamps">
+    <div class="indicator">
+      <ul class="cabinet-lamps" aria-label="Cabinet status">
+        <li data-lamp="attention">ATTENTION</li><li data-lamp="remote">REMOTE</li>
+        <li data-lamp="local">LOCAL</li><li data-lamp="power">POWER</li><li data-lamp="run">RUN</li>
+      </ul>
+      <div id="board" class="slots" aria-label="Board LEDs in card cage order"></div>
+    </div>
+  </div>
+    <div class="toolbar" aria-label="C1 console controls">
+      <span id="mode" class="badge">OFFLINE</span>
+      <span id="capacity"></span><button type="button" id="guide" aria-expanded="false" aria-controls="tips">What can I try?</button>
+      <button type="button" id="share-transcript" hidden>Share transcript</button>
+      <button type="button" id="reset" disabled>Reset</button>
+    </div>
+    <aside id="tips" tabindex="0" aria-label="What can I try?" hidden></aside>
+    <p id="status" role="status"></p>
+  </header>
+  <div class="grille">
+    <section class="console" aria-label="Serial console">
+      <div id="start">
+        <div class="exhibit-launch">
+          <div class="exhibit-intro">
+            <h1>A Convex C1 XP, in your browser</h1>
+            <p class="exhibit-lead">Antony Jameson used VAXBARN’s C1 XP to simulate airflow. Convex’s C1 line offered a more affordable route to vector supercomputing than a Cray: one 64-bit processor did ordinary scalar work and could also process whole vectors through pipelined arithmetic units.</p>
+            <div class="exhibit-details">
+              <section class="exhibit-detail">
+                <h2>Three processors</h2>
+                <p>The custom C1 CPU runs Convex UNIX. One Motorola 68000, the service processor (SPU), handles startup and diagnostics. A second 68000, the I/O processor (IOP), handles disks and other peripherals over Multibus.</p>
+              </section>
+              <section class="exhibit-detail">
+                <h2>What runs in your browser</h2>
+                <p>The browser console behaves like a VT100 for full-screen UNIX applications. The WebAssembly emulator models processor instructions, memory, the serial console, the SPU disk and the Xylogics SMD disk controller. The server supplies read-only disk blocks; changes stay in this tab, and Reset starts fresh.</p>
+              </section>
+              <section class="exhibit-detail">
+                <h2>What’s not emulated</h2>
+                <p>This isn’t a cycle-exact simulation. There’s no live guest networking, and some peripherals and diagnostics are incomplete, including the IOP’s full firmware self-test. Original system software runs from rebuilt disks without personal or research files.</p>
+              </section>
+            </div>
+            <ul class="exhibit-links" aria-label="Read more about the C1">
+              <li><a href="https://www.vaxbarn.com/collection/super/convex-c1xp" target="_blank" rel="noopener noreferrer">The C1 XP on VAXBARN <span aria-hidden="true">↗</span></a></li>
+              <li><a href="https://www.vaxbarn.com/collection/super/convex-c1xp/getting-a-convex-c1-to-pass-all-diagnostics" target="_blank" rel="noopener noreferrer">Diagnostics on the real C1 <span aria-hidden="true">↗</span></a></li>
+              <li><a href="https://digital.library.unt.edu/ark:/67531/metadc1053783/m1/3/" target="_blank" rel="noopener noreferrer">1985 Los Alamos benchmark <span aria-hidden="true">↗</span></a></li>
+            </ul>
+            <a class="exhibit-skip" href="#switch-choices">Skip to the keyswitch ↓</a>
+          </div>
+          <div class="exhibit-switch">
+          <p class="exhibit-choices" id="switch-choices">Turn the key to <b>Local Maintenance</b> for SPU diagnostics, or <b>Secure Execution</b> to boot Convex UNIX.</p>
+          <div class="keyswitch" role="group" aria-describedby="switch-choices">
+          <div class="keyswitch-plane">
+          <img src="/keyswitch.png" alt="" width="641" height="565">
+          <button type="button" class="switch-hit local" id="boot-local" aria-label="LOCAL MAINTENANCE: boot SPU UNIX" title="LOCAL MAINTENANCE · SPU UNIX" disabled>
+            <span class="sr-only">LOCAL MAINTENANCE</span>
+          </button>
+          <button type="button" class="switch-hit secure" id="boot-secure" aria-label="SECURE EXECUTION: boot Convex UNIX" title="SECURE EXECUTION · Convex UNIX" disabled>
+            <span class="sr-only">SECURE EXECUTION</span>
+          </button>
+          </div>
+        </div>
+          <p class="switch-hint" id="boot-state">Checking the disk images…</p>
+          <label class="usage-notice"><input type="checkbox" id="count-usage" checked> Include this run in anonymous usage counts</label>
+          <p class="usage-notice">Counts include boot choice (including Skip boot), time with the emulator open in view, and whether an SPU test ran. No terminal text is sent unless you review and share it.</p>
+          </div>
+        </div>
+      </div>
+      <div id="display" role="region" aria-label="Terminal output" hidden>
+        <div id="terminal" aria-label="VT100 console"></div>
+        <pre id="transcript-buffer" hidden></pre>
+      </div>
+      <p id="console-phase" role="status" hidden></p>
+    </section>
+  </div>
+  <dialog id="boot-choice" aria-labelledby="boot-choice-title" aria-describedby="boot-choice-detail">
+    <h2 id="boot-choice-title">How would you like to start?</h2>
+    <p id="boot-choice-detail"></p>
+    <form method="dialog" class="feedback-actions">
+      <button value="cancel">Cancel</button>
+      <button value="full">Full boot</button>
+      <button value="skip" autofocus>Skip boot</button>
+    </form>
+  </dialog>
+  <dialog id="feedback-review" aria-labelledby="feedback-title">
+    <h2 id="feedback-title">Share console transcript</h2>
+    <p>Review and remove anything private. Only the text below is sent to VAXBARN for debugging and kept on its server for up to seven days. The browser does not capture hidden input.</p>
+    <label for="feedback-text">Text to share</label>
+    <textarea id="feedback-text" rows="12" maxlength="48000" autocomplete="off" spellcheck="false"></textarea>
+    <p id="feedback-status" role="status"></p>
+    <div class="feedback-actions"><button type="button" id="cancel-transcript" autofocus>Cancel</button><button type="button" id="send-transcript">Send to VAXBARN</button></div>
+  </dialog>
+</main><script type="module" src="/app.js"></script></html>
