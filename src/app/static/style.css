@@ -94,9 +94,9 @@ button,select{font:600 13px system-ui;color:#eaece4;background:#27342d;border:1p
 #start .exhibit-launch{max-width:620px;margin-inline:auto}
 #start .exhibit-intro p{margin:0 auto 8px;max-width:56ch}
 #start .exhibit-links{list-style:none;padding:0;margin:0 0 11px;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 18px;font-size:13px;font-weight:650}
-#start .exhibit-links a{color:#f0dfab;text-decoration-thickness:1px;text-underline-offset:3px}
-#start .exhibit-links a:hover{color:#fff3ce}
-#start .exhibit-links a:focus-visible{outline:2px solid #dfcf95;outline-offset:3px}
+#start .exhibit-native a,#start .exhibit-links a{color:#f0dfab;text-decoration-thickness:1px;text-underline-offset:3px}
+#start .exhibit-native a:hover,#start .exhibit-links a:hover{color:#fff3ce}
+#start .exhibit-native a:focus-visible,#start .exhibit-links a:focus-visible{outline:2px solid #dfcf95;outline-offset:3px}
 #start .exhibit-choices{margin:0 auto 8px;max-width:55ch;color:#e0eadd;font-size:13px}
 #start .exhibit-switch .keyswitch{width:min(270px,100%,max(154px,calc((100cqh - 207px)*1.1345)))}
 #start .exhibit-switch .switch-hint{margin:7px 0 0;font-size:13px}
