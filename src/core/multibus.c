@@ -47,7 +47,12 @@ int multibus_vector(bool ack) {
 void multibus_release_device_irq(unsigned ch,unsigned mask) {
     if(ch<2) mbcu[ch].delivered&=(uint8_t)~(mask&~mbcu[ch].fir);
 }
-void multibus_tick(unsigned cycles) { mti_clock(cycles); }
+void multibus_tick(unsigned cycles) {
+    mti_clock(cycles);
+#ifdef C1_NATIVE_ETHERNET
+    exos_tick(cycles);
+#endif
+}
 
 enum multibus_result multibus_access(unsigned a,unsigned n,bool write,unsigned *data) {
     if (a<0xffc000 || (n!=1 && n!=2)) return MB_NOT_SELECTED;

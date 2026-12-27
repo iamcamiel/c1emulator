@@ -115,6 +115,14 @@ def main():
         if os.name=="nt":test_cmd.extend(["-D_CRT_SECURE_NO_WARNINGS","--target=x86_64-pc-windows-msvc"])
         else:test_cmd.append("-ldl")
         run(test_cmd);run([test_exe])
+        # Exercise the actual EXOS controller against bounded in-memory DMA
+        # and host Ethernet callbacks, separately from any real interface.
+        exos_test=out.parent/("test-exos.exe" if os.name=="nt" else "test-exos")
+        exos_cmd=[compiler,"-std=c99","-O2","-DC1_NATIVE_ETHERNET=1",
+                  "-I"+str(ENGINE),"-I"+str(ADAPTER),"-o",exos_test,
+                  ROOT/"tests/test-exos.c",ENGINE/"exos.c"]
+        if os.name=="nt":exos_cmd.extend(["-D_CRT_SECURE_NO_WARNINGS","--target=x86_64-pc-windows-msvc"])
+        run(exos_cmd);run([exos_test])
 
 if __name__=="__main__":
     main()
