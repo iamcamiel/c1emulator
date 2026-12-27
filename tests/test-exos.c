@@ -40,7 +40,7 @@ int main(void){
     uint8_t *q=request(9,1);q[14]=2;q[15]=253;submit();q=reply(9,1);assert(!q[13]&&!memcmp(q+16,mac,6));recycle(q);
     q=request(8,2);q[14]=1;q[16]=1;submit();q=reply(8,2);assert(!q[13]);recycle(q);
     q=request(13,3);q[15]=2;desc(q,0,62,0x6000);desc(q,1,16,0x6100);submit();assert(!(q[3]&1));assert(!exos_interrupt());
-    memset(mem+0x6000,0x5a,62);memset(mem+0x6100,0x5a,16);memset(wire_rx,0x42,60);memcpy(wire_rx,mac,6);rx_len=60;exos_tick(2048);q=reply(13,3);assert(q[13]==0&&q[14]==253);assert(get16(q+16)==62&&get16(q+22)==2);assert(!memcmp(mem+0x6000,wire_rx,60));assert(mem[0x603c]==0x5a&&mem[0x6100]==0x5a);recycle(q);
+    memset(mem+0x6000,0x5a,62);memset(mem+0x6100,0x5a,16);memset(wire_rx,0x42,60);memcpy(wire_rx,mac,6);rx_len=42;exos_tick(2048);q=reply(13,3);assert(q[13]==0&&q[14]==253);assert(get16(q+16)==62&&get16(q+22)==2);assert(!memcmp(mem+0x6000,wire_rx,42));for(unsigned i=42;i<60;i++)assert(mem[0x6000+i]==0);assert(mem[0x603c]==0x5a&&mem[0x6100]==0x5a);recycle(q);
     memset(mem+0x7000,0x20,20);memset(mem+0x7100,0x30,40);memcpy(mem+0x7000,mac,6);q=request(12,4);q[15]=2;desc(q,0,20,0x7000);desc(q,1,40,0x7100);submit();q=reply(12,4);assert(!q[13]&&tx_calls==1&&tx_len==60);assert(!memcmp(wire_tx,mem+0x7000,20)&&!memcmp(wire_tx+20,mem+0x7100,40));recycle(q);
     q=request(12,5);q[15]=1;desc(q,0,1515,0x7000);submit();q=reply(12,5);assert(q[13]==0x40&&tx_calls==1);recycle(q);
     q=request(12,6);q[15]=1;desc(q,0,60,0x100000);submit();q=reply(12,6);assert(q[13]==0xa1&&tx_calls==1);recycle(q);

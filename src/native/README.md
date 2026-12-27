@@ -111,7 +111,7 @@ On Windows use `python` in place of `python3`. The cold test checks actual firmw
 
 ## Build internals
 
-`build.py` uses `src/wasm/prepare_engine.py` to generate the emulator core’s host entry points, and extracts the common feature flags, C source files and include paths from the WebAssembly compiler recipe. The native launcher supplies local media access, host serial/terminal I/O, and pacing. Build products are generated under `runtime/build/native/`; `--output` overrides the executable path. The default generated directory is ignored in Git.
+`build.py` uses `src/wasm/prepare_engine.py` to generate the emulator coreâ€™s host entry points, and extracts the common feature flags, C source files and include paths from the WebAssembly compiler recipe. The native launcher supplies local media access, host serial/terminal I/O, and pacing. Build products are generated under `runtime/build/native/`; `--output` overrides the executable path. The default generated directory is ignored in Git.
 
 See [verification results](../../VERIFICATION.md) for test evidence and the remaining hardware-model limitations.
 
@@ -158,7 +158,7 @@ adapter is a good test environment. Wi-Fi adapters, hypervisor switch policy,
 port security and network authentication may reject an additional source MAC.
 This is a layer-2 connection, not NAT or an internet proxy: configure the
 historical guest's IP address/netmask/routing with appropriate unique values.
-The host prints a randomly generated locally administered unicast guest MAC.
+The host prints a randomly generated locally administered unicast guest MAC. Do not expose this historical, unpatched operating system or its network services to untrusted networks; an isolated segment is strongly recommended.
 To keep that address stable across boots, supply `--ethernet-mac
 02:c1:12:34:56:78` (choose a unique address for your network). The host checks
 against enumerated local adapter addresses, rejects mismatched transmit
@@ -170,5 +170,46 @@ browser has no network transport or raw packet API.
 transport: RX filtering, bounded frame handling, source validation, zero
 padding and disabled operation. It does not open or inject on a real adapter.
 `--list-interfaces` enumerates names only; it is not a capture session.
-Networking still requires the guest EXOS board and driver to be initialized;
-this transport by itself does not implement the guest TCP/IP protocol stack.
+The original Convex UNIX guest driver is the `ex0` interface. After booting
+and logging in as root on the demonstration disk, assign a unique address
+for your chosen network. For example, on an **isolated** test Ethernet
+segment with a peer at 192.0.2.1 (these addresses are examples, not LAN
+settings):
+
+```sh
+/etc/ifconfig ex0 inet 192.0.2.2 netmask 255.255.255.0 up
+/etc/ifconfig ex0
+/usr/ucb/netstat -i
+/usr/ucb/netstat -rn
+/usr/etc/ping 192.0.2.1 56 3
+/usr/ucb/telnet 192.0.2.1 8080
+```
+
+This Convex UNIX release does not support `ifconfig -a`. The ping command
+uses positional data-size and packet-count arguments. A direct subnet route
+is installed by `ifconfig`; no default route is needed to reach a peer on
+that segment. Do not install an Internet default route just to test Ethernet.
+The original guest runs its own ARP, IP, ICMP and TCP implementation; the
+emulator provides the EXOS Ethernet controller and frame transport.
+
+The Linux/WSL end-to-end regression creates an ephemeral network namespace
+containing only a virtual Ethernet pair and a local test TCP peer. It uses
+historical guest commands through the native serial console, verifies the
+actual packet exchange and application data and checks all reference media
+hashes before/after. It needs Linux `ip` (iproute2), `ethtool`, `tcpdump`, `ping`,
+Python and libpcap. From Linux/WSL, run after compiling and preparing the media:
+
+```sh
+sudo python3 tests/test-native-ethernet.py --exe runtime/build/native/c1-native \
+    --media runtime/media --fast
+```
+
+The test refuses to create interfaces unless it first verifies a fresh
+private network namespace with only down loopback and no routes. It never
+opens a host physical interface, configures forwarding or modifies any
+reference media. The test disables checksum and segmentation offload only
+on its new private veth peer so captured TCP frames have finalized wire
+checksums. Virtual networks that expose partially offloaded checksums need
+this equivalent configuration; the emulator does not repair TCP/IP packet
+checksums. The initial focused EXOS queue regression also runs as
+part of `python3 src/native/build.py --test`.

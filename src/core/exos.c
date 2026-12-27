@@ -160,6 +160,11 @@ static void ex_receive(void) {
         }
         if (len<=0 || len>(int)sizeof frame) return;
         if (len<14) continue;
+        /* Virtual Ethernet links (e.g. Linux veth) can deliver valid short
+         * frames without the physical MAC padding. The EXOS/82586 reports
+         * the wire minimum (60 bytes plus FCS), so normalize only the
+         * absent padding; never synthesize protocol bytes. */
+        if (len<60) { memset(frame+len,0,60-len);len=60; }
         unsigned slot=ex_match(frame);
         if (!slot) continue;
         struct ex_message *m=&exnet.rx[exnet.next];

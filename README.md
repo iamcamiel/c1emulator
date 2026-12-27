@@ -14,10 +14,10 @@ All three execute emulated machine instructions. The original EPROM firmware run
 
 There are two ways to run the same emulator core:
 
-- **Native launcher:** a command-line executable on Windows or Linux, with serial console I/O through your terminal.
+- **Native launcher:** a command-line executable on Windows or Linux, with serial console I/O through your terminal and optional Ethernet through an explicitly selected host interface.
 - **WebAssembly adapter:** a browser application with a virtual cabinet, keyswitch, board indicator lamps and VT100-style serial terminal. The processor emulation runs in the browser; the local HTTP service provides read-only disk blocks and static assets.
 
-The native executable writes guest changes directly to the disk-image files by default. Run it on working copies of any media you want to preserve, or use `--overlay` for a disposable session. The browser always uses a private, temporary overlay and never writes to the underlying disk images. The emulator is a functional model, not an electrical or cycle-exact simulation. Live guest networking and many optional peripherals are not implemented. The IOP `io4000` diagnostic passes its ten supported subtests after memory initialization (`initall`, then `mminit -s` at the SPU prompt). Cache Accelerate tests 300 and 301 are not executed, since the modeled IOP does not advertise that feature.
+The native executable writes guest changes directly to the disk-image files by default. Run it on working copies of any media you want to preserve, or use `--overlay` for a disposable session. The browser always uses a private, temporary overlay and never writes to the underlying disk images. The emulator is a functional model, not an electrical or cycle-exact simulation. Native Ethernet is disabled by default; enable it only on an authorized network using the [native guide](src/native/README.md#optional-native-ethernet-transport). Browser sessions remain disconnected, and many optional peripherals are not implemented. The IOP `io4000` diagnostic passes its ten supported subtests after memory initialization (`initall`, then `mminit -s` at the SPU prompt). Cache Accelerate tests 300 and 301 are not executed, since the modeled IOP does not advertise that feature.
 
 ## 1. Prepare the guest media
 

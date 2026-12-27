@@ -58,6 +58,58 @@ To repeat the persistent write and restart test (uses disposable copies automati
 python3 tests/test-native-persistent.py --media runtime/media
 ```
 
+## Native Ethernet verification
+
+The optional native Ethernet interface was tested on Windows x64 (Visual
+Studio LLVM Clang with installed Npcap) and Linux (Ubuntu WSL GCC). Both
+builds passed the original serial demonstration and focused in-memory tests
+for frame filtering, TX source/padding, actual EXOS request/reply ownership,
+asynchronous scatter/gather RX/TX, bounds, FCS length accounting and queueing.
+The focused RX test includes a short 42-byte logical frame from a virtual
+link that requires zero padding to the 60-byte physical minimum. Windows
+also passed exact adapter enumeration and invalid selector/MAC rejection;
+no physical Windows adapter was opened or used to inject frames. The native
+no-network Windows build completed the genuine cold boot and all ten
+applicable initialized `io4000` subtests, with the original cycle milestones.
+
+The Linux end-to-end regression ran the **real guest and real libpcap frame
+transport**, not the in-memory fixture, inside a fresh private network
+namespace with a veth pair and a local test TCP peer. From the repository
+root after compiling the native launcher and preparing the pinned media:
+
+```sh
+sudo python3 tests/test-native-ethernet.py --exe runtime/build/native/c1-native \
+    --media runtime/media --fast
+```
+
+This test verified an authentic cold SPU/IOP/Convex UNIX boot, root login,
+configuration of `ex0` at `192.0.2.2/24`, and the selected guest MAC
+`02:00:00:c1:00:02` on the native host, actual guest and independently
+captured peer. Guest-to-peer and peer-to-guest ICMP both succeeded (three
+replies without loss in each direction). The original guest `telnet`
+connected to the private peer at `192.0.2.1:8080`, sent a test request marker,
+and received the peer's independent unique reply. Independent pcap validation
+confirmed bidirectional ARP, matching Ethernet/ARP sender MACs, unicast
+ICMP echo in both directions, TCP three-way handshake and both application
+payloads. All eight pinned media/ROM hashes were unchanged. The test only
+configures its own temporary virtual interfaces; they have no default
+route or physical network attachment. The guest uses overlay mode.
+
+A virtual test peer may expose offloaded, incomplete TCP checksums to pcap;
+the harness disables checksum and segmentation offload on only its new
+veth peer so the peer emits genuine wire-format bytes. It does not repair
+checksums or synthesize guest network replies. Other physical or virtual
+network adapters, particularly Wi-Fi and switches restricting additional
+MAC addresses, may behave differently. See [native Ethernet setup](src/native/README.md#optional-native-ethernet-transport).
+
+The integrated Ethernet feature also rebuilt the official WASI SDK 33
+WebAssembly core bit-for-bit identical to the existing non-networked core
+(`7b05d358f796db0669ffc5d03485b653130752c62ffd030db2b67bca6d4b1ee2`), with
+no network or disk-write imports, and passed the WASI serial/LED, VT100,
+help and status tests. The final physical-RX padding adjustment is compiled
+out of non-native builds; comparison of preprocessed non-native EXOS code
+before/after confirmed identical bytes. No live website deployment was made.
+
 ## WebAssembly and browser behavior
 
 Build and install the WASM as described in the [WebAssembly guide](src/wasm/README.md), then run:
@@ -104,6 +156,6 @@ The successful worker and console regressions do not imply that this graphical b
 ## Remaining limitations
 
 - The model does not aim for gate-level or cycle-accurate fidelity, or for every possible C1 XP hardware configuration. Not all microarchitectural timings, peripheral interfaces or error conditions are represented.
-- Live guest networking and many optional peripherals are not implemented.
+- Browser guest networking remains disconnected. Native Ethernet is an explicit opt-in feature; other NX200 firmware operations and many optional peripherals are not fully modeled.
 - `io4000` requires the appropriate SPU memory initialization. Cache Accelerate is not implemented and the guest skips tests 300/301. Passing power-on, boot and the initialized IOP test does not establish that every diagnostic succeeds.
 - Full graphical browser end-to-end validation remains outstanding, as distinguished from the passing WebAssembly worker, console and HTTP checks.

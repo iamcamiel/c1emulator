@@ -7,7 +7,7 @@
 # exchanges markers, and offline capture validation proves ARP/ICMP/TCP.
 """Test native C1 Ethernet with a real guest and a private Linux network.
 
-Run on Linux or WSL Ubuntu with iproute2, tcpdump, ping, Python and libpcap.
+Run on Linux or WSL Ubuntu with iproute2, ethtool, tcpdump, ping, Python and libpcap.
 The launcher makes a new network namespace before creating any virtual
 interfaces. No host interface, bridge, forwarding, DNS or external route is
 used. The guest uses the pinned demonstration media in overlay mode.
@@ -70,6 +70,11 @@ def setup():
     run("ip", "link", "add", EMU, "type", "veth", "peer", "name", PEER)
     run("ip", "link", "set", "dev", EMU, "address", HOST_IF_MAC)
     run("ip", "link", "set", "dev", PEER, "address", PEER_MAC)
+    # A virtual peer can expose CHECKSUM_PARTIAL TCP frames to pcap before
+    # the physical adapter would complete the checksum. Make this disposable
+    # peer actually emit wire-format frames; never repair protocol checksums
+    # in the emulator or modify an interface outside the private namespace.
+    run("ethtool", "-K", PEER, "tx", "off", "tso", "off", "gso", "off", "gro", "off")
     for name in ("lo", EMU, PEER):
         run("ip", "link", "set", "dev", name, "up")
     run("ip", "addr", "add", PEER_IP + "/24", "dev", PEER)
@@ -176,10 +181,13 @@ class Guest:
         self.expect(rb"Password: ?$", 40)
         self.send(b"toor\r")
         self.expect(ROOT_PROMPT, 60)
-        identity = self.command("id")
-        if not re.search(rb"uid=0(?:\D|$)", identity):
-            raise RuntimeError("Actual guest root identity not confirmed")
-        print("Authentic cold SPU/IOP/Convex UNIX boot and root login verified.", flush=True)
+        # This historical guest does not provide a modern `id` command.
+        # The real root login and root shell prompt above are followed by
+        # privileged interface configuration, which independently validates
+        # the authenticated guest session. Also verify the guest's own MAC.
+        if b"ex0: address = " + GUEST_MAC.encode() not in actual.lower():
+            raise RuntimeError("Guest EXOS did not report the configured Ethernet MAC")
+        print("Authentic cold SPU/IOP/Convex UNIX boot, root login and guest MAC verified.", flush=True)
 
     def configure(self, interface):
         table = self.command("/usr/ucb/netstat -i")
@@ -300,8 +308,8 @@ def verify_capture(path, marker):
     pmac = bytes.fromhex(PEER_MAC.replace(":", ""))
     directions = {(guest, peer), (peer, guest)}
     syn, synack, ack = set(), set(), set()
-    payload = {(guest, peer): bytearray(), (peer, guest): bytearray()}
-    flow = None
+    payload = {}
+    tcp_observed = []
     for frame in read_pcap(path):
         dstmac, srcmac, etype = frame[:6], frame[6:12], struct.unpack_from(">H", frame, 12)[0]
         if etype == 0x0806 and len(frame) >= 42:
@@ -339,22 +347,23 @@ def verify_capture(path, marker):
             synack.add(conn)
         if src == guest and flags & 0x10 and not flags & 0x02:
             ack.add(conn)
-        if flow is None and src == guest and conn in syn:
-            flow = conn
-        if conn == flow:
-            offset = (body[12] >> 4)*4
-            if 20 <= offset <= len(body):
-                payload[(src, dst)].extend(body[offset:])
+        tcp_observed.append((conn, "guest->peer" if src == guest else "peer->guest", flags, len(body)))
+        offset = (body[12] >> 4)*4
+        if 20 <= offset <= len(body):
+            flow = payload.setdefault(conn, {(guest, peer): bytearray(), (peer, guest): bytearray()})
+            flow[(src, dst)].extend(body[offset:])
     expected_arp = {(guest, peer, 1), (peer, guest, 2), (peer, guest, 1), (guest, peer, 2)}
     expected_icmp = {(guest, peer, 8), (peer, guest, 0), (peer, guest, 8), (guest, peer, 0)}
     if not expected_arp <= arp:
         raise RuntimeError("Private capture lacks both ARP request/reply directions")
     if not expected_icmp <= icmp:
         raise RuntimeError("Private capture lacks both ICMP echo directions")
-    if flow is None or flow not in syn & synack & ack:
-        raise RuntimeError("Private capture lacks a real TCP three-way handshake")
-    if PROBE not in payload[(guest, peer)] or marker not in payload[(peer, guest)]:
-        raise RuntimeError("Private capture lacks bidirectional TCP application payload")
+    complete = syn & synack & ack
+    if not complete:
+        raise RuntimeError(f"Private capture lacks a real TCP three-way handshake; observed {tcp_observed!r}")
+    if not any(PROBE in payload[conn][(guest, peer)] and marker in payload[conn][(peer, guest)]
+               for conn in complete if conn in payload):
+        raise RuntimeError(f"Private capture lacks bidirectional TCP application payload; observed {tcp_observed!r}")
     print("Private wire capture confirms ARP resolution and ICMP in both directions, TCP handshake and payload.", flush=True)
 
 def inside(args):
@@ -394,7 +403,7 @@ def inside(args):
                 directory = Path(directory)
                 capture, capture_err = directory/"private.pcap", directory/"tcpdump.txt"
                 with capture_err.open("wb") as err, subprocess.Popen(
-                    ["tcpdump", "-n", "-U", "-s", "0", "-i", PEER, "-y", "EN10MB", "-w", str(capture),
+                    ["tcpdump", "-n", "-U", "--immediate-mode", "-s", "0", "-i", PEER, "-y", "EN10MB", "-w", str(capture),
                      "arp or icmp or tcp port " + str(PORT)],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err) as cap:
                     try:
@@ -423,6 +432,10 @@ def inside(args):
                                 guest.send(b"\x1d")
                                 if proc.wait(timeout=10) != 0:
                                     raise RuntimeError(f"Native C1 exited {proc.returncode}")
+                                native_err.seek(0)
+                                if f"[C1 Ethernet: {EMU}; guest MAC {GUEST_MAC}]".encode() not in native_err.read():
+                                    raise RuntimeError("Native host did not log the selected interface and configured MAC")
+                                print("Native host, guest console and independent peer agree on the guest MAC.", flush=True)
                             except Exception:
                                 sys.stderr.buffer.write(guest.transcript[-4096:])
                                 native_err.seek(0)
@@ -431,8 +444,21 @@ def inside(args):
                             finally:
                                 stop_process(proc)
                     finally:
+                        # Short successful TCP exchanges can finish before a
+                        # capture buffer's timer fires. Immediate-mode plus
+                        # this bounded drain allows all test packets to reach
+                        # tcpdump before its normal SIGINT flush/close.
+                        time.sleep(1)
                         stop_process(cap, signal.SIGINT)
-                verify_capture(capture, server.marker)
+                try:
+                    verify_capture(capture, server.marker)
+                except RuntimeError:
+                    # Only this disposable namespace's peer capture is read.
+                    # A summary aids diagnosis without preserving captured data.
+                    summary = run("tcpdump", "-nn", "-e", "-r", str(capture), "tcp", stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True).stdout
+                    print("Private test TCP capture summary:\n" + summary, flush=True)
+                    raise
         finally:
             server.shutdown()
             server_thread.join(timeout=5)
@@ -445,7 +471,7 @@ def main():
     parser.add_argument("--media", type=Path, help="Pinned reference synthetic media directory")
     parser.add_argument("--exe", type=Path, default=HERE.parent/"runtime/build/native/c1-native")
     parser.add_argument("--guest-interface", default="ex0", help="Actual Convex UNIX EXOS interface name (default ex0); empty string auto-detects with netstat -i")
-    parser.add_argument("--guest-ping-syntax", choices=("auto", "legacy", "bsd"), default="auto")
+    parser.add_argument("--guest-ping-syntax", choices=("auto", "legacy", "bsd"), default="legacy")
     parser.add_argument("--timeout", type=int, default=1800, help="Overall guest serial wall-time budget, seconds")
     parser.add_argument("--max-cycles", type=int, default=15000000000)
     parser.add_argument("--fast", action="store_true", help="Unpaced emulator test; omit for normal guest clock rate")
