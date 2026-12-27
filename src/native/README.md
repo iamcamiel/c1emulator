@@ -114,3 +114,61 @@ On Windows use `python` in place of `python3`. The cold test checks actual firmw
 `build.py` uses `src/wasm/prepare_engine.py` to generate the emulator core’s host entry points, and extracts the common feature flags, C source files and include paths from the WebAssembly compiler recipe. The native launcher supplies local media access, host serial/terminal I/O, and pacing. Build products are generated under `runtime/build/native/`; `--output` overrides the executable path. The default generated directory is ignored in Git.
 
 See [verification results](../../VERIFICATION.md) for test evidence and the remaining hardware-model limitations.
+
+## Optional native Ethernet transport
+
+Ethernet is off by default. Normal native builds and browser builds need no
+packet capture runtime or network privileges. To connect the native emulator
+to an Ethernet segment, install the separately licensed [Npcap runtime](https://npcap.com/)
+on Windows or your Linux distribution's libpcap runtime (for example
+`libpcap0.8` on Debian/Ubuntu). The emulator dynamically loads only the small
+public pcap API; neither Npcap binaries nor libpcap headers are distributed
+with this project. The installed driver's own permissions determine who can
+open a capture adapter. On Linux this generally requires the appropriate
+packet-socket capabilities; prefer an isolated test namespace or a suitably
+configured dedicated interface, rather than broadening permissions across
+your workstation.
+
+List the available pcap interface names and descriptions:
+
+```sh
+./runtime/build/native/c1-native --list-interfaces
+```
+
+```powershell
+.\runtime\build\native\c1-native.exe --list-interfaces
+```
+
+Pass the exact interface name printed by that command. There is deliberately
+no default adapter, description matching, or fallback to `any`:
+
+```sh
+./runtime/build/native/c1-native --media runtime/media --overlay \
+    --profile secure --ethernet eth0
+```
+
+```powershell
+.\runtime\build\native\c1-native.exe --media runtime/media --overlay `
+    --profile secure --ethernet '\Device\NPF_{EXACT-GUID-FROM-LIST}'
+```
+
+Use a network you own or are authorized to connect an additional Ethernet
+station to. A private VM switch, isolated veth namespace or dedicated wired
+adapter is a good test environment. Wi-Fi adapters, hypervisor switch policy,
+port security and network authentication may reject an additional source MAC.
+This is a layer-2 connection, not NAT or an internet proxy: configure the
+historical guest's IP address/netmask/routing with appropriate unique values.
+The host prints a randomly generated locally administered unicast guest MAC.
+To keep that address stable across boots, supply `--ethernet-mac
+02:c1:12:34:56:78` (choose a unique address for your network). The host checks
+against enumerated local adapter addresses, rejects mismatched transmit
+source addresses, filters unrelated unicast and self-originated frames, and
+never opens a second interface if the requested one is unavailable. The
+browser has no network transport or raw packet API.
+
+`python src/native/build.py --test` also exercises an in-memory Ethernet
+transport: RX filtering, bounded frame handling, source validation, zero
+padding and disabled operation. It does not open or inject on a real adapter.
+`--list-interfaces` enumerates names only; it is not a capture session.
+Networking still requires the guest EXOS board and driver to be initialized;
+this transport by itself does not implement the guest TCP/IP protocol stack.

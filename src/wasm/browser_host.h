@@ -5,7 +5,8 @@
  * launcher.
  * Structure: c1_host_media_size()/c1_host_media_read() provide bounded host
  * imports; c1_host_tx() emits serial output. The c1_f* stream adapters
- * substitute core media operations, with native-only writable callbacks.
+ * substitute media operations; native-only callbacks provide writable media
+ * and optional bounded Ethernet frame I/O (c1_host_eth_rx()/tx()).
  */
 /*
  * Host interface for the shared C1 emulator core.
@@ -25,6 +26,16 @@
 extern void c1_host_tx(int byte) C1_IMPORT("env","c1_host_tx");
 extern int32_t c1_host_media_size(int id) C1_IMPORT("c1_host","media_size");
 extern int32_t c1_host_media_read(int id,uint32_t offset,void *buffer,uint32_t length) C1_IMPORT("c1_host","media_read");
+
+/* The shared core can request an optional native Ethernet wire. These are
+ * ordinary native callbacks only, never WASI/JavaScript imports. Frames
+ * include the MAC header and payload but no physical preamble or FCS. */
+#ifdef C1_NATIVE_ETHERNET
+extern int c1_host_eth_enabled(void);
+extern void c1_host_eth_mac(uint8_t mac[6]);
+extern int c1_host_eth_rx(uint8_t *frame,size_t capacity);
+extern int c1_host_eth_tx(const uint8_t *frame,size_t length);
+#endif
 
 FILE *c1_fopen(const char *path,const char *mode);
 FILE *c1_tmpfile(void);

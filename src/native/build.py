@@ -80,12 +80,12 @@ def main():
     out=args.output.resolve();out.parent.mkdir(parents=True,exist_ok=True)
     generated=prepare(out.parent)
     flags,sources,includes=common_build()
-    cmd=[compiler,"-std=c99","-O0" if args.debug else "-O2","-DC1_NATIVE_PERSISTENT=1",*flags]
+    cmd=[compiler,"-std=c99","-O0" if args.debug else "-O2","-DC1_NATIVE_PERSISTENT=1","-DC1_NATIVE_ETHERNET=1",*flags]
     if args.debug:cmd.append("-g")
     if os.name=="nt":cmd.extend(["-D_CRT_SECURE_NO_WARNINGS","--target=x86_64-pc-windows-msvc"])
     else:cmd.append("-D_POSIX_C_SOURCE=200809L")
     cmd.extend(f"-I{x}" for x in dict.fromkeys([ADAPTER,ENGINE,ENGINE/"3rdparty/musashi",*includes]))
-    cmd.extend(["-o",out,generated,ADAPTER/"browser_host.c",ROOT/"src/native/native-main.c",out.parent/"sasi-reactor.c",out.parent/"xylogics-reactor.c",*sources])
+    cmd.extend(["-o",out,generated,ADAPTER/"browser_host.c",ROOT/"src/native/native-main.c",ROOT/"src/native/native-ethernet.c",out.parent/"sasi-reactor.c",out.parent/"xylogics-reactor.c",*sources])
     if os.name=="nt":
         resource=Path(subprocess.check_output([compiler,"-print-resource-dir"],text=True).strip())
         # m68k/JP integer helper routines use the compiler's own 128-bit
@@ -93,7 +93,7 @@ def main():
         builtins=resource/"lib/windows/clang_rt.builtins-x86_64.lib"
         if not builtins.is_file():raise FileNotFoundError(f"Missing LLVM compiler-rt library: {builtins}")
         cmd.append(builtins)
-    else:cmd.append("-lm")
+    else:cmd.extend(["-lm","-ldl"])
     # SoftFloat 3e may contribute many C files. Windows process command-line
     # length is limited, so use Clang's normal response-file interface.
     if os.name=="nt":
@@ -106,6 +106,15 @@ def main():
         demo=out.parent/"demo.bin"
         run([sys.executable,ROOT/"tools/demo_rom.py",demo])
         run([out,"--demo",demo])
+        # Exercise the actual Ethernet frame boundary via an in-memory wire;
+        # never open or transmit on a host interface during regression tests.
+        test_exe=out.parent/("test-ethernet.exe" if os.name=="nt" else "test-ethernet")
+        test_cmd=[compiler,"-std=c99","-O2","-DC1_ETHERNET_TEST=1",
+                  "-I"+str(ROOT/"src/native"),"-o",test_exe,
+                  ROOT/"tests/test-native-ethernet.c",ROOT/"src/native/native-ethernet.c"]
+        if os.name=="nt":test_cmd.extend(["-D_CRT_SECURE_NO_WARNINGS","--target=x86_64-pc-windows-msvc"])
+        else:test_cmd.append("-ldl")
+        run(test_cmd);run([test_exe])
 
 if __name__=="__main__":
     main()

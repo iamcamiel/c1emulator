@@ -8,13 +8,14 @@
  */
 /* Module purpose: Native launcher and terminal/media host.
  * Structure: open_disks() selects persistent or overlay media policy;
- * open_terminal() and read_input() connect console I/O. main() invokes
- * c1_start()/c1_step() to execute the shared core, and flush_serial() emits
- * output.
+ * open_terminal() and read_input() connect console I/O. main() optionally
+ * selects an Ethernet interface with c1_eth_open(), then invokes c1_start()/
+ * c1_step() and flush_serial() to execute the shared core and emit output.
  */
 #define _POSIX_C_SOURCE 200809L
 #define C1_HOST_IMPLEMENTATION
 #include "browser_host.h"
+#include "native-ethernet.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -116,6 +117,7 @@ static bool join_path(char *out,size_t cap,const char *dir,const char *name) {
 }
 static void clean_up(void) {
     flush_serial();
+    c1_eth_close();
     for(unsigned i=0;i<3;i++)if(disks[i].file)fclose(disks[i].file);
 #ifdef _WIN32
     if(input_saved)SetConsoleMode(console_in,input_mode);
@@ -260,18 +262,24 @@ static void send_prompt(const char *s) { push_string(s);tail_used=0;tail[0]='\0'
 static void milestone(const char *name){fprintf(status,"\n[C1: reached %s at %.0f cycles]\n",name,c1_cycles());}
 static void usage(const char *prog) {
     fprintf(stderr,"Usage: %s --media DIRECTORY [--profile local|secure] [--overlay] [--trace] [--fast]\n"
+      "       %s --list-interfaces\n"
+      "       Ethernet: --ethernet EXACT_INTERFACE [--ethernet-mac 02:xx:xx:xx:xx:xx]\n"
       "       %s --demo BOOT-BLOCK [--trace]\n"
       "Testing: --until fp|spu|login, --verify-login, --max-cycles N, --diagnostic-direct or --diagnostic-hle.\n"
       "Disk images are writable by default; --overlay makes disk changes temporary. ROMs remain read-only.\n"
-      "Ctrl-] stops the host; Ctrl-C is passed to the guest. Full native boot is paced.\n",prog,prog);
+      "Ctrl-] stops the host; Ctrl-C is passed to the guest. Full native boot is paced.\n",prog,prog,prog);
 }
 int main(int argc,char **argv) {
-    const char *media=NULL,*demo=NULL,*until=NULL;
+    const char *media=NULL,*demo=NULL,*until=NULL,*ethernet=NULL,*ethernet_mac=NULL;
+    bool list_interfaces=false;
     bool secure=false,fast=false,trace=false,direct=false,hle=false,verify_login=false;
     double max_cycles=0;
     for(int i=1;i<argc;i++){
         if(!strcmp(argv[i],"--media")&&i+1<argc)media=argv[++i];
         else if(!strcmp(argv[i],"--demo")&&i+1<argc)demo=argv[++i];
+        else if(!strcmp(argv[i],"--list-interfaces"))list_interfaces=true;
+        else if(!strcmp(argv[i],"--ethernet")&&i+1<argc)ethernet=argv[++i];
+        else if(!strcmp(argv[i],"--ethernet-mac")&&i+1<argc)ethernet_mac=argv[++i];
         else if(!strcmp(argv[i],"--profile")&&i+1<argc){const char *v=argv[++i];if(!strcmp(v,"secure"))secure=true;else if(strcmp(v,"local")){usage(argv[0]);return 2;}}
         else if(!strcmp(argv[i],"--until")&&i+1<argc){until=argv[++i];if(strcmp(until,"fp")&&strcmp(until,"spu")&&strcmp(until,"login")){usage(argv[0]);return 2;}}
         else if(!strcmp(argv[i],"--max-cycles")&&i+1<argc){char *end;max_cycles=strtod(argv[++i],&end);if(*end||!(max_cycles>0)){usage(argv[0]);return 2;}}
@@ -283,6 +291,11 @@ int main(int argc,char **argv) {
         else if(!strcmp(argv[i],"--diagnostic-hle"))direct=hle=true;
         else{usage(argv[0]);return 2;}
     }
+    if(list_interfaces){
+        if(argc!=2){usage(argv[0]);return 2;}
+        return c1_eth_list(stdout,stderr)==0?0:2;
+    }
+    if((ethernet_mac&&!ethernet)||(ethernet&&demo)){usage(argv[0]);return 2;}
     if((!media&&!demo)||(media&&demo)||(demo&&(until||verify_login))||(verify_login&&until)||(direct&&until&&!strcmp(until,"fp"))){usage(argv[0]);return 2;}
     if(until&&!strcmp(until,"login"))secure=true;
     if(verify_login){secure=true;if(!max_cycles)max_cycles=8000000000.0;}
@@ -322,6 +335,9 @@ int main(int argc,char **argv) {
         if(!set_env("SPU_SCAN_PROFILE","archive")||!set_env("SPU_SASI_OVERLAY","1")||!set_env("C1_GUEST_TIMER","1")||
            !set_env("C1_DA0","@da0")||!set_env("C1_DA1","@da1")||!set_env("SPU_CONSOLE_INPUT",NULL)||
            !set_env("C1_SPU_COLD_ROM",direct?NULL:spurom)||!set_env("SPU_IOP_ROM_EVEN",hle?NULL:even)||!set_env("SPU_IOP_ROM_ODD",hle?NULL:odd))return 2;
+        /* Only the explicitly selected native interface is opened. Do this
+         * after disk validation and before core reset, which reads its MAC. */
+        if(ethernet&&c1_eth_open(ethernet,ethernet_mac,status)!=0)return 2;
         char *a[]={"spu","--boot-block",boot,cop,"@spu",NULL};rc=c1_start(5,a);
     }
     if(rc){fprintf(status,"C1 initialization failed (%d); use --trace for details.\n",rc);return rc;}
